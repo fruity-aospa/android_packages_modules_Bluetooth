@@ -162,7 +162,7 @@ struct ControllerImpl::impl {
 
     if (hdt_enabled && is_supported(OpCode::LE_SET_HDT_DEFAULT_PARAMETERS)) {
       uint8_t preferred_packet_format = static_cast<uint8_t>(osi_property_get_int32(
-              "persist.qcom.bluetoooth.hdt.preferred_packet_format",
+              "persist.qcom.bluetooth.hdt.preferred_packet_format",
               kDefaultPreferredPacketFormat));
       log::info("HDT preferred packet format: {}", preferred_packet_format);
       hci_->EnqueueCommand(
@@ -172,8 +172,10 @@ struct ControllerImpl::impl {
               handler_->BindOnceOn(this, &ControllerImpl::impl::le_set_hdt_default_parameters_handler));
     }
 
-    if (hdt_enabled && is_supported(OpCode::LE_READ_MAXIMUM_DATA_LENGTH_V2) &&
-        module_.SupportsBleDataPacketLengthExtension()) {
+    const bool read_max_data_length_v2 = hdt_enabled &&
+                                         is_supported(OpCode::LE_READ_MAXIMUM_DATA_LENGTH_V2) &&
+                                         module_.SupportsBleDataPacketLengthExtension();
+    if (read_max_data_length_v2) {
       uint8_t phy = 0;
       if (module_.SupportsBleHDTPhy()) {
         phy = kHdtPhy;
@@ -193,9 +195,12 @@ struct ControllerImpl::impl {
 
     }
 
-    if (is_supported(OpCode::LE_READ_MAXIMUM_DATA_LENGTH) &&
-        module_.SupportsBleDataPacketLengthExtension() &&
-        !is_supported(OpCode::LE_READ_MAXIMUM_DATA_LENGTH_V2)) {
+    // BTM_SetBleDataLength() takes its limits from these legacy values whenever the V2 values were
+    // not read. Only skip this read when the V2 read above was actually issued: a controller can
+    // advertise LE_READ_MAXIMUM_DATA_LENGTH_V2 while HDT is disabled (the default), and skipping
+    // both reads leaves the maximum data length at 0.
+    if (!read_max_data_length_v2 && is_supported(OpCode::LE_READ_MAXIMUM_DATA_LENGTH) &&
+        module_.SupportsBleDataPacketLengthExtension()) {
       hci_->EnqueueCommand(
               LeReadMaximumDataLengthBuilder::Create(),
               handler_->BindOnceOn(this,
@@ -1307,6 +1312,7 @@ struct ControllerImpl::impl {
       OP_CODE_MAPPING(LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_V2)
       OP_CODE_MAPPING(LE_SET_CIG_PARAMETERS_V2)
       OP_CODE_MAPPING(LE_SET_HDT_PARAMETERS_TEST)
+      OP_CODE_MAPPING(LE_SET_CIG_PARAMETERS_TEST_V2)
 
       // deprecated
       case OpCode::ADD_SCO_CONNECTION:
